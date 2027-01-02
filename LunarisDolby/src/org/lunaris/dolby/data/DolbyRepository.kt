@@ -38,9 +38,6 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     
     private var isReleased = false
     
-    private var cachedPresets: List<EqualizerPreset>? = null
-    private val presetCacheLock = Any()
-
     private fun createDolbyEffect(): DolbyAudioEffect {
         return try {
             DolbyAudioEffect(EFFECT_PRIORITY, audioSession = 0)
@@ -574,24 +571,21 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     fun getEqualizerGains(profile: Int, bandMode: BandMode): List<BandGain> {
         return try {
             val gains = dolbyEffect.getDapParameter(DsParam.GEQ_BAND_GAINS, profile)
-            deserializeGains(gains, bandMode)
+            EqualizerBands.toShown(gains, bandMode)
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error getting equalizer gains: ${e.message}")
-            val frequencies = when (bandMode) {
-                BandMode.TEN_BAND -> BAND_FREQUENCIES_10
-                BandMode.FIFTEEN_BAND -> BAND_FREQUENCIES_15
-                BandMode.TWENTY_BAND -> BAND_FREQUENCIES_20
-            }
-            frequencies.map { BandGain(frequency = it, gain = 0) }
+            EqualizerBands.toShown(IntArray(0), bandMode)
         }
     }
 
-    fun setEqualizerGains(profile: Int, bandGains: List<BandGain>, bandMode: BandMode) {
+    fun setEqualizerGains(profile: Int, bandGains: List<BandGain>, bandMode: BandMode) =
+        setAllGains(profile, EqualizerBands.toAll(bandGains.map { it.gain }, bandMode))
+
+    private fun setAllGains(profile: Int, gains: IntArray) {
         if (isReleased) return
         
         try {
             checkEffect()
-            val gains = serializeGains(bandGains, bandMode)
             dolbyEffect.setDapParameter(DsParam.GEQ_BAND_GAINS, gains, profile)
             val gainsString = gains.joinToString(",")
             getProfilePrefs(profile).edit().putString(DolbyConstants.PREF_PRESET, gainsString).apply()
@@ -600,117 +594,122 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         }
     }
 
+    fun setBandGain(profile: Int, index: Int, gain: Int, bandMode: BandMode) {
+        val gains = dolbyEffect.getDapParameter(DsParam.GEQ_BAND_GAINS, profile)
+        setAllGains(profile, EqualizerBands.withBand(gains, index, gain, bandMode))
+    }
+
+    /** Applies all 20 bands of a preset, and keeps bass, mids and treble as they are set. */
+    fun applyPreset(profile: Int, gains: IntArray) {
+        val tone = getToneGains(profile)
+        setAllGains(profile, IntArray(tone.size) {
+            (gains.getOrElse(it) { 0 } + tone[it]).coerceIn(-150, 150)
+        })
+    }
+
+    /** A flat curve, which means no bass, mids and treble either. */
+    fun resetEqualizer(profile: Int) {
+        getProfilePrefs(profile).edit()
+            .putInt(DolbyConstants.PREF_BASS_LEVEL, 0)
+            .putInt(DolbyConstants.PREF_MID_LEVEL, 0)
+            .putInt(DolbyConstants.PREF_TREBLE_LEVEL, 0)
+            .apply()
+        setBassEnhancerEnabled(profile, false)
+        setMidEnhancerEnabled(profile, false)
+        setTrebleEnhancerEnabled(profile, false)
+        setAllGains(profile, IntArray(EqualizerBands.FREQUENCIES.size))
+    }
+
+    /** What bass, mids and treble add to the bands of the preset. */
+    private fun getToneGains(profile: Int): IntArray {
+        val gains = IntArray(EqualizerBands.FREQUENCIES.size)
+        val bass = getBassLevel(profile)
+        if (bass > 0) applyBassCurve(gains, bass, getBassCurve(profile), 1)
+        val mid = (getMidLevel(profile) * MID_GAIN_MULTIPLIER).toInt()
+        for (i in 5..13) gains[i] += mid
+        val treble = (getTrebleLevel(profile) * TREBLE_GAIN_MULTIPLIER).toInt()
+        for (i in 14..19) gains[i] += treble
+        return gains
+    }
+
+    private fun getPresetGains(profile: Int): IntArray {
+        val gains = dolbyEffect.getDapParameter(DsParam.GEQ_BAND_GAINS, profile)
+        val tone = getToneGains(profile)
+        return IntArray(tone.size) { gains.getOrElse(it) { 0 } - tone[it] }
+    }
+
+    // Read each time, as the names change with the language
+    val builtInPresets: List<BuiltInPreset> get() {
+        val resources = context.resources
+        fun gains(text: String) = text.split(",").map { it.trim().toInt() }.toIntArray()
+
+        val styles = resources.getStringArray(R.array.dolby_preset_entries)
+            .zip(resources.getStringArray(R.array.dolby_preset_values)) { name, values ->
+                BuiltInPreset(name, null, gains(values))
+            }
+        val groups = resources.getStringArray(R.array.dolby_output_entries)
+        val values = resources.getStringArray(R.array.dolby_output_preset_values)
+        val perGroup = values.size / groups.size
+        val outputs = resources.getStringArray(R.array.dolby_output_preset_entries)
+            .mapIndexed { index, name ->
+                val group = groups[index / perGroup]
+                BuiltInPreset("$group: $name", group, gains(values[index]))
+            }
+        return styles + outputs
+    }
+
     fun getPresetName(profile: Int): String {
         return try {
-            val gains = dolbyEffect.getDapParameter(DsParam.GEQ_BAND_GAINS, profile)
-            
-            val tenBandGains = gains.filterIndexed { index, _ -> index % 2 == 0 }
-            val currentGainsString = tenBandGains.joinToString(",")
-            
-            val presetValues = context.resources.getStringArray(R.array.dolby_preset_values)
-            val presetNames = context.resources.getStringArray(R.array.dolby_preset_entries)
-            
-            presetValues.forEachIndexed { index, preset ->
-                val presetTenBand = convertTo10Band(preset)
-                if (gainsMatch(presetTenBand, currentGainsString)) {
-                    return presetNames[index]
-                }
-            }
-            
-            presetsPrefs.all.forEach { (name, value) ->
-                val presetTenBand = convertTo10Band(value.toString())
-                if (gainsMatch(presetTenBand, currentGainsString)) {
-                    return name
-                }
-            }
-            
-            context.getString(R.string.dolby_preset_custom)
+            val gains = getPresetGains(profile)
+            val builtIn = builtInPresets
+            builtIn.find { EqualizerBands.same(it.gains, gains) }?.name
+                ?: getUserPresets().find { EqualizerBands.same(it.allGains, gains) }?.name
+                ?: context.getString(R.string.dolby_preset_custom)
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error getting preset name: ${e.message}")
             context.getString(R.string.dolby_preset_custom)
         }
     }
 
-    private fun convertTo10Band(gainsString: String): String {
-        val gains = gainsString.split(",").map { it.trim().toIntOrNull() ?: 0 }
-        
-        if (gains.size == 10) {
-            return gains.joinToString(",")
-        }
-        
-        if (gains.size == 20) {
-            val tenBand = gains.filterIndexed { index, _ -> index % 2 == 0 }
-            return tenBand.joinToString(",")
-        }
-        
-        return gainsString
-    }
-
-    private fun gainsMatch(gains1: String, gains2: String): Boolean {
-        val g1 = gains1.split(",").map { it.trim().toIntOrNull() ?: 0 }
-        val g2 = gains2.split(",").map { it.trim().toIntOrNull() ?: 0 }
-        
-        if (g1.size != g2.size) return false
-        
-        return g1.zip(g2).all { (a, b) -> kotlin.math.abs(a - b) <= 1 }
-    }
-
-    fun getUserPresets(): List<EqualizerPreset> {
-        synchronized(presetCacheLock) {
-            cachedPresets?.let { return it }
-            
-            val bandMode = getBandMode()
-            val presets = presetsPrefs.all.mapNotNull { (name, value) ->
-                try {
-                    val valueStr = value as? String ?: return@mapNotNull null
-                    parsePreset(name, valueStr)
-                } catch (e: Exception) {
-                    DolbyConstants.dlog(TAG, "Error parsing preset $name: ${e.message}")
-                    null
-                }
-            }
-            
-            cachedPresets = presets
-            return presets
-        }
+    // Not cached, as each page has its own repository and presets can change on any of them
+    fun getUserPresets(): List<EqualizerPreset> = presetsPrefs.all.mapNotNull { (name, value) ->
+        (value as? String)?.let { parsePreset(name, it) }
     }
 
     private fun parsePreset(name: String, valueStr: String): EqualizerPreset? {
         return try {
-            if (valueStr.contains("|")) {
-                val parts = valueStr.split("|")
-                val presetBandMode = BandMode.fromValue(parts[1])
-                val gains = parts[0].split(",").map { it.toInt() }.toIntArray()
-                EqualizerPreset(
-                    name = name,
-                    bandGains = deserializeGains(gains, presetBandMode),
-                    isUserDefined = true,
-                    bandMode = presetBandMode
-                )
+            val parts = valueStr.split("|")
+            val mode = parts.getOrNull(1)?.let { BandMode.fromValue(it) } ?: BandMode.TEN_BAND
+            val gains = parts[0].split(",").map { it.trim().toInt() }
+            val allGains = if (gains.size == EqualizerBands.FREQUENCIES.size) {
+                gains.toIntArray()
             } else {
-                val gains = valueStr.split(",").map { it.toInt() }.toIntArray()
-                EqualizerPreset(
-                    name = name,
-                    bandGains = deserializeGains(gains, BandMode.TEN_BAND),
-                    isUserDefined = true,
-                    bandMode = BandMode.TEN_BAND
-                )
+                EqualizerBands.toAll(gains, mode)
             }
+            EqualizerPreset(
+                name = name,
+                bandGains = EqualizerBands.toShown(allGains, mode),
+                isUserDefined = true,
+                bandMode = mode,
+                allGains = allGains
+            )
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error parsing preset value: ${e.message}")
             null
         }
     }
 
-    fun addUserPreset(name: String, bandGains: List<BandGain>, bandMode: BandMode) {
+    fun addUserPreset(name: String, bandGains: List<BandGain>, bandMode: BandMode) =
+        addUserPreset(name, EqualizerBands.toAll(bandGains.map { it.gain }, bandMode), bandMode)
+
+    /** Without what bass, mids and treble add, because they stay on when it is picked again. */
+    fun saveAsPreset(profile: Int, name: String, bandMode: BandMode) =
+        addUserPreset(name, getPresetGains(profile), bandMode)
+
+    fun addUserPreset(name: String, gains: IntArray, bandMode: BandMode) {
         try {
-            val gains = serializeGains(bandGains, bandMode).joinToString(",")
-            val value = "$gains|${bandMode.value}"
+            val value = "${gains.joinToString(",")}|${bandMode.value}"
             presetsPrefs.edit().putString(name, value).apply()
-            
-            synchronized(presetCacheLock) {
-                cachedPresets = null
-            }
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error adding user preset: ${e.message}")
         }
@@ -719,10 +718,6 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     fun deleteUserPreset(name: String) {
         try {
             presetsPrefs.edit().remove(name).apply()
-            
-            synchronized(presetCacheLock) {
-                cachedPresets = null
-            }
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error deleting user preset: ${e.message}")
         }
@@ -752,75 +747,6 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error resetting all profiles: ${e.message}")
         }
-    }
-
-    private fun deserializeGains(gains: IntArray, bandMode: BandMode): List<BandGain> {
-        val frequencies = when (bandMode) {
-            BandMode.TEN_BAND -> BAND_FREQUENCIES_10
-            BandMode.FIFTEEN_BAND -> BAND_FREQUENCIES_15
-            BandMode.TWENTY_BAND -> BAND_FREQUENCIES_20
-        }
-        
-        val indices = when (bandMode) {
-            BandMode.TEN_BAND -> TEN_BAND_INDICES
-            BandMode.FIFTEEN_BAND -> FIFTEEN_BAND_INDICES
-            BandMode.TWENTY_BAND -> (0..19).toList()
-        }
-        
-        return frequencies.mapIndexed { index, freq ->
-            val gainIndex = indices.getOrNull(index) ?: index
-            BandGain(frequency = freq, gain = gains.getOrElse(gainIndex) { 0 })
-        }
-    }
-
-    private fun serializeGains(bandGains: List<BandGain>, bandMode: BandMode): IntArray {
-        val result = IntArray(20) { 0 }
-        
-        when (bandMode) {
-            BandMode.TEN_BAND -> {
-                TEN_BAND_INDICES.forEachIndexed { index, targetIndex ->
-                    if (index < bandGains.size && targetIndex < 20) {
-                        result[targetIndex] = bandGains[index].gain
-                    }
-                }
-                for (i in 0 until 19 step 2) {
-                    if (i + 2 < 20) {
-                        result[i + 1] = (result[i] + result[i + 2]) / 2
-                    }
-                }   
-                result[19] = result[18]
-            }
-            BandMode.FIFTEEN_BAND -> {
-                FIFTEEN_BAND_INDICES.forEachIndexed { index, targetIndex ->
-                    if (index < bandGains.size && targetIndex < 20) {
-                        result[targetIndex] = bandGains[index].gain
-                    }
-                }
-                val missing = (0..19).filter { it !in FIFTEEN_BAND_INDICES }
-                missing.forEach { idx ->
-                    val prev = FIFTEEN_BAND_INDICES.filter { it < idx }.maxOrNull() ?: 0
-                    val next = FIFTEEN_BAND_INDICES.filter { it > idx }.minOrNull() ?: 19
-                    
-                    if (prev < idx && next > idx && prev < 20 && next < 20) {
-                        val prevValue = result[prev]
-                        val nextValue = result[next]
-                        val ratio = (idx - prev).toFloat() / (next - prev)
-                        result[idx] = (prevValue + ratio * (nextValue - prevValue)).toInt()
-                    } else if (prev < 20) {
-                        result[idx] = result[prev]
-                    }
-                }
-            }
-            BandMode.TWENTY_BAND -> {
-                bandGains.forEachIndexed { index, bandGain ->
-                    if (index < 20) {
-                        result[index] = bandGain.gain
-                    }
-                }
-            }
-        }
-        
-        return result
     }
 
     fun getMidEnhancerEnabled(profile: Int): Boolean {
@@ -921,21 +847,6 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .build()
 
-        val BAND_FREQUENCIES_10 = listOf(32, 64, 125, 250, 500, 1000, 2250, 5000, 10000, 19688)
-        
-        val BAND_FREQUENCIES_15 = listOf(
-            32, 47, 94, 141, 234, 469, 844, 1313, 2250, 3750, 5813, 9000, 11250, 13875, 19688
-        )
-        
-        val BAND_FREQUENCIES_20 = listOf(
-            32, 47, 141, 234, 328, 469, 656, 844, 1031, 1313,
-            1688, 2250, 3000, 3750, 4688, 5813, 7125, 9000, 11250, 19688
-        )
-        
-        private val TEN_BAND_INDICES = listOf(0, 2, 4, 6, 8, 10, 12, 14, 16, 18)
-        
-        private val FIFTEEN_BAND_INDICES = listOf(0, 1, 2, 3, 4, 5, 6, 8, 11, 12, 14, 15, 17, 18, 19)
-        
         private val BASS_CURVES = listOf(
             floatArrayOf(
                 1.00f, 1.00f, 0.95f, 0.90f, 0.80f, 0.70f, 0.55f, 0.40f, 0.25f, 0.15f,
@@ -952,3 +863,6 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         )
     }
 }
+
+/** @param group the output it is made for, or null if it fits any */
+class BuiltInPreset(val name: String, val group: String?, val gains: IntArray)

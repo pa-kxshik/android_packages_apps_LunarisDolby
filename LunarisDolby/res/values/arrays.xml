@@ -100,4 +100,60 @@
         <item>2</item>
     </string-array>
 
+    <!-- Presets made for an output, the same number for each -->
+    <string-array name="dolby_output_entries" translatable="false">
+        <item>@string/dolby_presets_phone_speaker</item>
+        <item>@string/dolby_presets_tws_earbuds</item>
+        <item>@string/dolby_presets_headphones</item>
+        <item>@string/dolby_presets_home_theatre</item>
+    </string-array>
+
+    <string-array name="dolby_output_preset_entries" translatable="false">
+        <item>@string/dolby_tuned_music</item>
+        <item>@string/dolby_tuned_fuller_bass</item>
+        <item>@string/dolby_tuned_movies</item>
+        <item>@string/dolby_tuned_voices</item>
+        <item>@string/dolby_tuned_balanced</item>
+        <item>@string/dolby_tuned_deep_bass</item>
+        <item>@string/dolby_tuned_voices</item>
+        <item>@string/dolby_tuned_low_volume</item>
+        <item>@string/dolby_tuned_natural</item>
+        <item>@string/dolby_tuned_deep_bass</item>
+        <item>@string/dolby_tuned_open_and_airy</item>
+        <item>@string/dolby_tuned_long_listening</item>
+        <item>@string/dolby_tuned_cinema</item>
+        <item>@string/dolby_tuned_action</item>
+        <item>@string/dolby_tuned_clear_dialogue</item>
+        <item>@string/dolby_tuned_night</item>
+    </string-array>
+
+    <!--
+    The bands are 47, 141, 234, 328, 469, 656, 844, 1031, 1313, 1688, 2250, 3000, 3750, 4688,
+    5813, 7125, 9000, 11250, 13875 and 19688 Hz. The phone speakers can't play 47 Hz, so their
+    presets take it out and get the bass from 141 and 234 Hz, which the stock tuning doesn't
+    limit as much.
+    -->
+    <string-array name="dolby_output_preset_values" translatable="false">
+        <!-- Phone speaker -->
+        <item>-60,20,30,15,0,-10,-15,-10,0,5,10,5,-5,-5,5,15,25,30,30,20</item>
+        <item>-70,55,50,30,5,-15,-25,-20,-10,0,0,-5,-10,-10,0,10,20,25,25,15</item>
+        <item>-60,45,35,15,-5,-5,0,10,15,20,25,20,5,0,5,10,15,20,15,5</item>
+        <item>-90,-40,-25,-10,0,5,10,15,20,25,35,30,15,5,0,-5,-10,-15,-20,-25</item>
+        <!-- TWS earbuds -->
+        <item>10,-5,-15,-15,-5,0,5,5,0,0,5,10,5,0,-10,-20,-10,5,15,15</item>
+        <item>60,50,25,5,-10,-10,-5,0,0,0,5,5,0,-5,-10,-10,0,10,15,10</item>
+        <item>-30,-30,-30,-20,-5,0,5,10,15,20,30,30,20,10,-5,-15,-10,0,0,0</item>
+        <item>65,45,25,10,0,-5,-5,-5,0,0,5,5,5,10,20,25,30,35,40,40</item>
+        <!-- Headphones -->
+        <item>40,20,5,0,0,0,0,0,0,0,5,5,0,-5,-5,-5,0,5,5,0</item>
+        <item>70,50,20,0,-10,-10,-5,0,0,0,0,5,5,0,0,5,10,10,10,5</item>
+        <item>10,0,-10,-15,-15,-10,-5,-5,-10,-10,0,5,10,5,10,15,30,40,45,35</item>
+        <item>20,20,10,5,0,0,0,0,-5,-10,-20,-25,-25,-25,-25,-25,-20,-15,-15,-20</item>
+        <!-- Home theatre -->
+        <item>50,35,10,0,-5,-5,0,5,10,15,20,15,5,0,0,-5,-5,-5,-10,-15</item>
+        <item>70,50,20,0,-15,-15,-10,0,5,10,20,20,10,5,5,10,15,15,10,0</item>
+        <item>-20,-25,-20,-15,-5,5,15,20,25,30,35,30,20,10,0,-5,-10,-10,-10,-10</item>
+        <item>-80,-50,-25,-10,0,5,10,15,20,25,25,20,10,5,0,0,-5,-5,-10,-10</item>
+    </string-array>
+
 </resources>

@@ -12,13 +12,14 @@ import org.lunaris.dolby.DolbyConstants
 import org.lunaris.dolby.data.DolbyRepository
 import org.lunaris.dolby.domain.models.*
 import org.lunaris.dolby.service.DolbyEffectService
+import org.lunaris.dolby.ui.screens.TuningActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelChildren
 
-class DolbyViewModel(application: Application) : AndroidViewModel(application) {
+class DolbyViewModel(application: Application) : AndroidViewModel(application), TuningActions {
 
     private val repository = DolbyRepository(application)
 
@@ -61,7 +62,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadSettings() {
+    override fun loadSettings() {
         if (isCleared) {
             DolbyConstants.dlog(TAG, "ViewModel cleared, skipping loadSettings")
             return
@@ -112,7 +113,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDolbyEnabled(enabled: Boolean) {
+    override fun setDolbyEnabled(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 repository.setDolbyEnabled(enabled)
@@ -150,7 +151,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setBassLevel(level: Int) {
+    override fun setBassLevel(level: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -166,7 +167,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setBassCurve(curve: Int) {
+    override fun setBassCurve(curve: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -178,7 +179,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setMidLevel(level: Int) {
+    override fun setMidLevel(level: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -194,7 +195,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setTrebleLevel(level: Int) {
+    override fun setTrebleLevel(level: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -210,7 +211,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setVolumeLeveler(enabled: Boolean) {
+    override fun setVolumeLeveler(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -234,7 +235,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setHeadphoneVirtualizer(enabled: Boolean) {
+    override fun setHeadphoneVirtualizer(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -246,7 +247,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setSpeakerVirtualizer(enabled: Boolean) {
+    override fun setSpeakerVirtualizer(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -258,7 +259,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setStereoWidening(amount: Int) {
+    override fun setStereoWidening(amount: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -270,7 +271,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDialogueEnhancer(enabled: Boolean) {
+    override fun setDialogueEnhancer(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()
@@ -282,7 +283,7 @@ class DolbyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDialogueEnhancerAmount(amount: Int) {
+    override fun setDialogueEnhancerAmount(amount: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val profile = repository.getCurrentProfile()

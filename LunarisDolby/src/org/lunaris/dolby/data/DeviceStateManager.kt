@@ -150,7 +150,7 @@ class DeviceStateManager(private val context: Context) {
                 if (gains.size == storedBandCount) {
                     val bandGains = gains.mapIndexed { i, g ->
                         BandGain(
-                            frequency = DolbyRepository.BAND_FREQUENCIES_20.getOrElse(i) { i },
+                            frequency = EqualizerBands.FREQUENCIES.getOrElse(i) { i },
                             gain = g
                         )
                     }

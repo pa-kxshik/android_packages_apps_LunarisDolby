@@ -49,7 +49,11 @@ data class EqualizerPreset(
     val bandGains: List<BandGain>,
     val isUserDefined: Boolean = false,
     val isCustom: Boolean = false,
-    val bandMode: BandMode = BandMode.TEN_BAND
+    val bandMode: BandMode = BandMode.TEN_BAND,
+    /** All 20 bands, also those that [bandMode] doesn't show. */
+    val allGains: IntArray = IntArray(0),
+    /** The output a built-in preset is made for. */
+    val group: String? = null
 )
 
 data class BandGain(
